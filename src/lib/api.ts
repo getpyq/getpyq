@@ -1,9 +1,9 @@
-import { PYQ, PYQSolution, GetStatsResponse, FilterOptionsResponse, PYQFilters, PaperRequest, User, AuthResponse, OTPResponse } from "../types";
+import { PYQ, PYQSolution, GetStatsResponse, FilterOptionsResponse, PYQFilters, PaperRequest, User, UserRole, AuthResponse, OTPResponse } from "../types";
 import { isBranchMatch, isCommonToAllBranches, parseBranches, formatBranchDisplay, normalizeBranchKey, BRANCHES, SEMESTERS, YEARS, EXAM_TYPES, getBranchSemesterSubjects } from "./constants";
 import { scorePaperSearch } from "./search";
 
 // Production Google Apps Script Web App URL
-const DEFAULT_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbx7UeRJVjuWSSVlq_cabnfFfMjjugcM5nhNCp-c2GekGC-w4UpjQRZHHBipXOWdJ0Co/exec";
+const DEFAULT_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxH2MychlaD4JXQrQjYu1S6UC7kuLKPMLmI-6u0Pl7Xb_8lBudRibMI-Er86YxfNVHx/exec";
 
 // Retrieve active Google Apps Script URL - Strictly returns the user specified deployment URL only
 export function getAppsScriptUrl(): string {
@@ -387,6 +387,9 @@ async function fetchFromAppsScript(action: string, params: Record<string, string
   Object.entries(params).forEach(([k, v]) => {
     url.searchParams.set(k, v);
   });
+  if (!url.searchParams.has("_t")) {
+    url.searchParams.set("_t", String(Date.now()));
+  }
   
   try {
     const res = await fetch(url.toString(), {
@@ -836,11 +839,27 @@ export async function listPYQs(filters: PYQFilters = {}): Promise<PYQ[]> {
             seenIds.set(rawId, 1);
           }
 
+          const normalizedStudentId = String(
+            p.studentId || p.student_id || p.userId || p.user_id || ""
+          )
+            .trim()
+            .toUpperCase();
+          const normalizedVerified =
+            p.isVerified === true ||
+            p.is_verified === true ||
+            String(p.isVerified ?? p.is_verified ?? "").trim().toLowerCase() === "true";
+
           processedList.push({
             ...p,
             id: uniqueId,
             content_type: guessedContentType,
             paper: cleanSubject,
+            userId: normalizedStudentId,
+            user_id: normalizedStudentId,
+            studentId: normalizedStudentId,
+            student_id: normalizedStudentId,
+            isVerified: normalizedVerified,
+            is_verified: normalizedVerified,
             file_id: dId,
             fileId: dId,
             file_name: fName,
@@ -851,7 +870,7 @@ export async function listPYQs(filters: PYQFilters = {}): Promise<PYQ[]> {
         list = processedList;
         cachedGooglePapers = [...list];
         try {
-          localStorage.setItem("getpyq_cached_papers", JSON.stringify(list.slice(0, 150)));
+          localStorage.setItem("getpyq_cached_papers", JSON.stringify(list.slice(0, 500)));
         } catch {}
       } else {
         list = cachedGooglePapers.length > 0 ? [...cachedGooglePapers] : [];
@@ -977,11 +996,26 @@ export async function getPYQ(id: string): Promise<PYQ | null> {
         else if (lowerName.endsWith(".webp")) guessedContentType = "image/webp";
 
         const dId = single.file_id || single.fileId || single.fileID || extractDriveId(single.file_url) || "";
+        const singleStudentId = String(
+          single.studentId || single.student_id || single.userId || single.user_id || ""
+        )
+          .trim()
+          .toUpperCase();
+        const singleVerified =
+          single.isVerified === true ||
+          single.is_verified === true ||
+          String(single.isVerified ?? single.is_verified ?? "").trim().toLowerCase() === "true";
         const formatted: PYQ = {
           ...single,
           id: single.id || cleanId,
           content_type: guessedContentType,
           paper: cleanFilenameToSubject(rawPaper),
+          userId: singleStudentId,
+          user_id: singleStudentId,
+          studentId: singleStudentId,
+          student_id: singleStudentId,
+          isVerified: singleVerified,
+          is_verified: singleVerified,
           file_id: dId,
           fileId: dId
         };
@@ -1101,6 +1135,15 @@ export async function uploadPYQ(formData: FormData): Promise<PYQ> {
   const year = (formData.get("year") as string) || "2024-25";
   const exam_type = (formData.get("exam_type") as string) || "Regular/Back";
   const uploader_name = (formData.get("uploader_name") as string) || "Anonymous";
+  const studentId = (
+    (formData.get("studentId") as string) ||
+    (formData.get("student_id") as string) ||
+    (formData.get("userId") as string) ||
+    (formData.get("user_id") as string) ||
+    ""
+  )
+    .trim()
+    .toUpperCase();
 
   let file_url = "";
   let fileBase64 = "";
@@ -1135,10 +1178,22 @@ export async function uploadPYQ(formData: FormData): Promise<PYQ> {
         academicYear: year,
         paperType: exam_type,
         fileBase64,
-        uploadedBy: uploader_name
+        uploadedBy: uploader_name,
+        userId: studentId,
+        studentId,
+        isVerified: false,
       });
 
       if (uploadResult && uploadResult.success) {
+        const verifiedFlag =
+          uploadResult.isVerified === true ||
+          String(uploadResult.isVerified ?? "").trim().toLowerCase() === "true";
+        const savedStudentId = String(
+          uploadResult.studentId || uploadResult.userId || studentId
+        )
+          .trim()
+          .toUpperCase();
+
         const newPaper: PYQ = {
           id: uploadResult.pyqId,
           paper: paper,
@@ -1149,6 +1204,12 @@ export async function uploadPYQ(formData: FormData): Promise<PYQ> {
           fileName: uploadResult.fileName || fileName,
           file_name: uploadResult.fileName || fileName,
           uploader_name,
+          userId: savedStudentId,
+          user_id: savedStudentId,
+          studentId: savedStudentId,
+          student_id: savedStudentId,
+          isVerified: verifiedFlag,
+          is_verified: verifiedFlag,
           upvotes: 0,
           downloads: 0,
           content_type,
@@ -1161,6 +1222,9 @@ export async function uploadPYQ(formData: FormData): Promise<PYQ> {
           cachedGooglePapers = [];
         }
         cachedGooglePapers.unshift(newPaper);
+        try {
+          localStorage.setItem("getpyq_cached_papers", JSON.stringify(cachedGooglePapers.slice(0, 500)));
+        } catch {}
         return newPaper;
       } else if (uploadResult && uploadResult.status === "exists") {
         throw new Error(uploadResult.message || "This exact test paper already exists in our archives!");
@@ -1609,15 +1673,31 @@ export async function updatePYQ(
     year?: string;
     exam_type?: string;
     uploader_name?: string;
+    userId?: string;
+    studentId?: string;
+    isVerified?: boolean;
     fileId?: string;
     file_url?: string;
   }
 ): Promise<{ success: boolean; message?: string }> {
-  // Normalize updates to ensure semester is string
-  const normalizedUpdates = {
+  // Normalize updates to ensure semester is string and verification/studentId fields stay synced
+  const normalizedUpdates: Record<string, any> = {
     ...updates,
-    semester: updates.semester !== undefined ? String(updates.semester) : undefined
+    semester: updates.semester !== undefined ? String(updates.semester) : undefined,
   };
+  const effectiveStudentId =
+    updates.studentId !== undefined ? updates.studentId : updates.userId;
+  if (effectiveStudentId !== undefined) {
+    const cleanSid = effectiveStudentId.trim().toUpperCase();
+    normalizedUpdates.userId = cleanSid;
+    normalizedUpdates.user_id = cleanSid;
+    normalizedUpdates.studentId = cleanSid;
+    normalizedUpdates.student_id = cleanSid;
+  }
+  if (updates.isVerified !== undefined) {
+    normalizedUpdates.isVerified = Boolean(updates.isVerified);
+    normalizedUpdates.is_verified = Boolean(updates.isVerified);
+  }
 
   // Update in-memory cache immediately
   cachedGooglePapers = cachedGooglePapers.map((p) => (p.id === pyqId ? { ...p, ...normalizedUpdates } : p));
@@ -1647,6 +1727,9 @@ export async function updatePYQ(
         academicYear: updates.year,
         paperType: updates.exam_type,
         uploadedBy: updates.uploader_name,
+        userId: normalizedUpdates.studentId,
+        studentId: normalizedUpdates.studentId,
+        isVerified: updates.isVerified,
         fileId: updates.fileId
       });
       if (res && res.success) {
@@ -1661,6 +1744,11 @@ export async function updatePYQ(
         if (updates.semester) params.semester = String(updates.semester);
         if (updates.year) params.academicYear = updates.year;
         if (updates.exam_type) params.paperType = updates.exam_type;
+        if (normalizedUpdates.studentId !== undefined) {
+          params.userId = normalizedUpdates.studentId;
+          params.studentId = normalizedUpdates.studentId;
+        }
+        if (updates.isVerified !== undefined) params.isVerified = String(updates.isVerified);
         const data = await fetchFromAppsScript("updatePYQ", params);
         if (data && data.success) {
           return { success: true, message: data.message || "Paper updated successfully in Google Sheet." };
@@ -1764,6 +1852,9 @@ export async function createAdminPYQ(
     year: string;
     exam_type: string;
     uploader_name?: string;
+    userId?: string;
+    studentId?: string;
+    isVerified?: boolean;
     file_id?: string;
     file_url?: string;
   }
@@ -1783,6 +1874,9 @@ export async function createAdminPYQ(
   }
   const nextSerial = maxSerial > 0 ? maxSerial + 1 : (papersToScan.length > 0 ? papersToScan.length + 1 : 1);
   const newId = String(nextSerial).padStart(6, "0");
+  const normalizedUid = (paperData.studentId || paperData.userId || "").trim().toUpperCase();
+  const verifiedFlag = paperData.isVerified === true;
+
   const newPaper: PYQ = {
     id: newId,
     paper: cleanFilenameToSubject(paperData.paper),
@@ -1791,6 +1885,12 @@ export async function createAdminPYQ(
     year: paperData.year,
     exam_type: paperData.exam_type,
     uploader_name: paperData.uploader_name || "Admin Verified",
+    userId: normalizedUid,
+    user_id: normalizedUid,
+    studentId: normalizedUid,
+    student_id: normalizedUid,
+    isVerified: verifiedFlag,
+    is_verified: verifiedFlag,
     upvotes: 0,
     downloads: 0,
     content_type: "application/pdf",
@@ -1821,6 +1921,9 @@ export async function createAdminPYQ(
         academicYear: newPaper.year,
         paperType: newPaper.exam_type,
         uploadedBy: newPaper.uploader_name,
+        userId: normalizedUid,
+        studentId: normalizedUid,
+        isVerified: verifiedFlag,
         fileID: newPaper.file_id,
         fileURL: newPaper.file_url
       });
@@ -1912,6 +2015,80 @@ export function toggleContactInquiryResolved(id: string): ContactInquiry[] {
 }
 
 /**
+ * Normalizes any Admin / Sheet paper row into the public frontend PYQ schema
+ * and synchronizes in-memory + localStorage caches immediately.
+ */
+export function syncPublicPYQCache(papers: any[]): PYQ[] {
+  if (!Array.isArray(papers)) return [];
+  const normalized: PYQ[] = papers
+    .filter(Boolean)
+    .map((p, idx) => {
+      const rawPaper = String(p.paper || p.paperName || p.title || p.subject || "").trim();
+      const lowerName = rawPaper.toLowerCase();
+      let guessedContentType = p.content_type || "application/pdf";
+      if (lowerName.endsWith(".png")) guessedContentType = "image/png";
+      else if (lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg")) guessedContentType = "image/jpeg";
+      else if (lowerName.endsWith(".webp")) guessedContentType = "image/webp";
+
+      const dId = String(p.file_id || p.fileId || p.fileID || extractDriveId(p.file_url) || "").trim();
+      const fName = String(p.file_name || p.fileName || "").trim();
+      const id = String(p.id || p.pyqId || p.pyqid || `pyq-${idx + 1}`).trim();
+      const fileUrl =
+        String(p.file_url || "").trim() ||
+        (dId ? `https://drive.google.com/file/d/${dId}/view?usp=drive_link` : "");
+
+      const uid = String(
+        p.studentId || p.student_id || p.userId || p.user_id || ""
+      )
+        .trim()
+        .toUpperCase();
+      const verifiedFlag =
+        p.isVerified === true ||
+        p.is_verified === true ||
+        String(p.isVerified ?? p.is_verified ?? "").trim().toLowerCase() === "true";
+
+      return {
+        ...p,
+        id,
+        paper: cleanFilenameToSubject(rawPaper),
+        branch: String(p.branch || "General").trim(),
+        semester: String(p.semester || "1").trim(),
+        year: String(p.year || p.academicYear || "").trim(),
+        exam_type: String(p.exam_type || p.paperType || "Regular/Back").trim(),
+        uploader_name: String(p.uploader_name || p.uploadedBy || "Team GetPYQ").trim(),
+        userId: uid,
+        user_id: uid,
+        studentId: uid,
+        student_id: uid,
+        isVerified: verifiedFlag,
+        is_verified: verifiedFlag,
+        upvotes: Number(p.upvotes) || 0,
+        downloads: Number(p.downloads) || 0,
+        content_type: guessedContentType,
+        file_url: fileUrl,
+        file_id: dId,
+        fileId: dId,
+        file_name: fName,
+        fileName: fName,
+        created_at: p.created_at || new Date().toISOString(),
+      } as PYQ;
+    });
+
+  cachedGooglePapers = [...normalized];
+  try {
+    localStorage.setItem("getpyq_cached_papers", JSON.stringify(normalized.slice(0, 500)));
+  } catch {}
+
+  if (typeof window !== "undefined") {
+    try {
+      window.dispatchEvent(new CustomEvent("getpyq-papers-updated", { detail: { count: normalized.length } }));
+    } catch {}
+  }
+
+  return normalized;
+}
+
+/**
  * Resets local cached papers and forces clean sync.
  */
 export function clearPaperCache(): void {
@@ -1920,6 +2097,11 @@ export function clearPaperCache(): void {
     localStorage.removeItem("getpyq_cached_papers");
     localStorage.removeItem("getpyq_papers_cache");
   } catch {}
+  if (typeof window !== "undefined") {
+    try {
+      window.dispatchEvent(new CustomEvent("getpyq-papers-updated", { detail: { count: 0 } }));
+    } catch {}
+  }
 }
 
 // -------------------------------------------------------------
@@ -1927,6 +2109,24 @@ export function clearPaperCache(): void {
 // -------------------------------------------------------------
 
 const LOCAL_USERS_KEY = "getpyq_users_local_db";
+
+function normalizeUserRole(role: unknown): UserRole {
+  return String(role || "").trim().toLowerCase() === "admin"
+    ? "admin"
+    : "contributor";
+}
+
+function normalizeUserRecord(raw: any): User {
+  return {
+    serialId: String(raw?.serialId || "").trim().toUpperCase(),
+    name: String(raw?.name || "").trim(),
+    branch: String(raw?.branch || "CSE").trim(),
+    regdNo: String(raw?.regdNo || "").trim().toUpperCase(),
+    email: String(raw?.email || "").trim().toLowerCase(),
+    role: normalizeUserRole(raw?.role),
+    createdAt: String(raw?.createdAt || new Date().toISOString()),
+  };
+}
 
 function getLocalUsers(): any[] {
   try {
@@ -1976,17 +2176,18 @@ export async function signupUser(data: {
       });
 
       if (res && res.success && res.user) {
+        const normalizedUser = normalizeUserRecord({ ...res.user, role: res.user.role || "contributor" });
         // Cache locally for offline resilience
         const users = getLocalUsers().filter(
           (u) => u.email !== cleanEmail && u.regdNo !== cleanRegdNo
         );
-        users.push({ ...res.user, password: data.password });
+        users.push({ ...normalizedUser, password: data.password });
         saveLocalUsers(users);
 
         return {
           success: true,
           message: res.message || "Registration successful! Welcome to GetPYQ.",
-          user: res.user,
+          user: normalizedUser,
         };
       } else if (res && res.error) {
         throw new Error(res.error);
@@ -2026,20 +2227,21 @@ export async function signupUser(data: {
 
   return {
     success: true,
-    message: "Registration successful! Your Unique Student ID is " + serialId,
+    message: "Registration successful! Welcome to GetPYQ.",
     user: newUser,
   };
 }
 
 /**
- * Login user via either Email OR BPUT Registration Number + Password
+ * Login user via Email, BPUT Registration Number, or User ID + Password
+ * Admin credentials are stored solely in Google Sheets (Users tab) and verified via Apps Script.
  */
 export async function loginUser(
   identifier: string,
   password: string
 ): Promise<AuthResponse> {
   const cleanIdentifier = (identifier || "").trim();
-  if (!cleanIdentifier) throw new Error("Email or BPUT Registration Number is required.");
+  if (!cleanIdentifier) throw new Error("Email, User ID, or Registration Number is required.");
   if (!password) throw new Error("Password is required.");
 
   const scriptUrl = getAppsScriptUrl();
@@ -2054,21 +2256,36 @@ export async function loginUser(
         return {
           success: true,
           message: res.message || "Signed in successfully.",
-          user: res.user,
+          user: normalizeUserRecord(res.user),
         };
       } else if (res && (res.error || res.message)) {
-        throw new Error(res.error || res.message || "Invalid credentials.");
+        const msg = String(res.error || res.message || "");
+        if (!msg.toLowerCase().includes("invalid action")) {
+          const authErr = new Error(msg || "Invalid credentials.");
+          (authErr as any).isAuthRejection = true;
+          throw authErr;
+        }
       }
     } catch (err: any) {
-      if (err.message && (err.message.includes("Invalid") || err.message.includes("not found") || err.message.includes("Incorrect"))) {
+      if ((err as any)?.isAuthRejection) {
         throw err;
       }
-      console.warn("Apps Script login error, checking local store:", err);
+      const msg = String(err?.message || "");
+      if (
+        !msg.toLowerCase().includes("invalid action") &&
+        (msg.includes("Invalid") ||
+          msg.includes("not found") ||
+          msg.includes("Incorrect") ||
+          msg.includes("No account"))
+      ) {
+        throw err;
+      }
+      console.warn("Apps Script login fallback notice:", err);
     }
   }
 
-  // Fallback local check
-  const users = getLocalUsers();
+  // Offline local fallback applies to contributor cache only; admin accounts always authenticate against Google Sheets.
+  const users = getLocalUsers().filter((u) => normalizeUserRole(u?.role) !== "admin");
   const lowerId = cleanIdentifier.toLowerCase();
   const upperId = cleanIdentifier.toUpperCase();
 
@@ -2079,18 +2296,103 @@ export async function loginUser(
       (u.serialId && u.serialId.toUpperCase() === upperId)
   );
 
-  if (!found) {
-    throw new Error("No student account found with this Email or BPUT Registration Number.");
-  }
-  if (found.password !== password) {
-    throw new Error("Incorrect password. Please verify and try again.");
+  if (found) {
+    if (found.password !== password) {
+      throw new Error("Incorrect password. Please verify and try again.");
+    }
+    const { password: _, ...safeUser } = found;
+    return {
+      success: true,
+      message: "Signed in successfully.",
+      user: normalizeUserRecord(safeUser),
+    };
   }
 
-  const { password: _, ...safeUser } = found;
+  throw new Error("No account found with this Email, Registration Number, or User ID.");
+}
+
+/**
+ * Lists all registered users from the Google Sheet Users tab (admin-only directory)
+ */
+export async function listUsers(requesterRole: UserRole = "admin"): Promise<User[]> {
+  if (requesterRole !== "admin") {
+    throw new Error("Administrator privileges required.");
+  }
+
+  const scriptUrl = getAppsScriptUrl();
+  if (isValidAppsScriptUrl(scriptUrl)) {
+    try {
+      const res = await fetchFromAppsScript("getUsers", { requesterRole: "admin" });
+      if (Array.isArray(res)) {
+        return res.map(normalizeUserRecord);
+      }
+      if (res && Array.isArray(res.users)) {
+        return res.users.map(normalizeUserRecord);
+      }
+    } catch (err) {
+      console.warn("getUsers Apps Script notice, checking local directory:", err);
+    }
+  }
+
+  return getLocalUsers().map(normalizeUserRecord);
+}
+
+/**
+ * Updates a user's role between "contributor" and "admin" (admin-only)
+ */
+export async function updateUserRole(
+  serialId: string,
+  role: UserRole
+): Promise<{ success: boolean; message: string; role: UserRole }> {
+  const cleanRole = normalizeUserRole(role);
+  const cleanSerial = String(serialId || "").trim().toUpperCase();
+  if (!cleanSerial) throw new Error("User serial ID is required.");
+
+  const scriptUrl = getAppsScriptUrl();
+  if (isValidAppsScriptUrl(scriptUrl)) {
+    try {
+      const res = await postToAppsScript("updateUserRole", {
+        serialId: cleanSerial,
+        role: cleanRole,
+        requesterRole: "admin",
+      });
+      if (res && res.success) {
+        const users = getLocalUsers();
+        const idx = users.findIndex(
+          (u) => String(u.serialId || "").trim().toUpperCase() === cleanSerial
+        );
+        if (idx !== -1) {
+          users[idx].role = cleanRole;
+          saveLocalUsers(users);
+        }
+        return {
+          success: true,
+          message: res.message || `Updated role to ${cleanRole}.`,
+          role: cleanRole,
+        };
+      } else if (res && res.error) {
+        throw new Error(res.error);
+      }
+    } catch (err: any) {
+      if (err?.message && !String(err.message).toLowerCase().includes("invalid action")) {
+        throw err;
+      }
+      console.warn("updateUserRole fallback notice:", err);
+    }
+  }
+
+  const users = getLocalUsers();
+  const idx = users.findIndex(
+    (u) => String(u.serialId || "").trim().toUpperCase() === cleanSerial
+  );
+  if (idx !== -1) {
+    users[idx].role = cleanRole;
+    saveLocalUsers(users);
+  }
   return {
     success: true,
-    message: "Signed in successfully.",
-    user: safeUser as User,
+    message: `Updated ${cleanSerial} role to ${cleanRole}.`,
+    role: cleanRole,
   };
 }
 
@@ -2262,40 +2564,78 @@ export async function resetPassword(
 }
 
 /**
- * Retrieves all PYQs uploaded by a specific user (by name, serial ID, or regdNo)
+ * Retrieves all PYQs uploaded by a specific user.
+ * Filters primarily by exact userId (serialId) when recorded on a paper row,
+ * falling back to uploader_name/regdNo only for legacy rows without userId.
  */
 export async function getUserUploadedPYQs(user: User): Promise<PYQ[]> {
+  const serialNorm = (user.serialId || "").toLowerCase().trim();
+  const userNameNorm = (user.name || "").toLowerCase().trim();
+  const regdNorm = (user.regdNo || "").toLowerCase().trim();
+
+  const filterByUserPrimary = (papers: PYQ[]): PYQ[] =>
+    papers.filter((p: any) => {
+      const rowStudentId = String(
+        p.studentId || p.student_id || p.userId || p.user_id || ""
+      )
+        .toLowerCase()
+        .trim();
+      // Primary filter: when studentId/userId is present on the paper row, match strictly by Student ID
+      if (rowStudentId) {
+        return Boolean(serialNorm) && rowStudentId === serialNorm;
+      }
+      // Legacy fallback ONLY when studentId is blank on older pre-migration rows
+      const up = String(p.uploader_name || p.uploadedBy || p.uploaded_name || "")
+        .toLowerCase()
+        .trim();
+      if (!up) return false;
+      return (
+        (Boolean(serialNorm) && up === serialNorm) ||
+        (Boolean(regdNorm) && up.includes(regdNorm)) ||
+        (Boolean(userNameNorm) && up === userNameNorm)
+      );
+    });
+
   const scriptUrl = getAppsScriptUrl();
   if (isValidAppsScriptUrl(scriptUrl)) {
     try {
       const res = await fetchFromAppsScript("getUserUploads", {
+        studentId: user.serialId,
         userId: user.serialId,
         regdNo: user.regdNo,
         email: user.email,
         name: user.name,
       });
       if (Array.isArray(res)) {
-        return res;
+        const normalized = res.map((p: any) => {
+          const uid = String(
+            p.studentId || p.student_id || p.userId || p.user_id || ""
+          )
+            .trim()
+            .toUpperCase();
+          const verifiedFlag =
+            p.isVerified === true ||
+            p.is_verified === true ||
+            String(p.isVerified ?? p.is_verified ?? "").trim().toLowerCase() === "true";
+          return {
+            ...p,
+            uploader_name: String(p.uploader_name || p.uploadedBy || p.uploaded_name || user.name).trim(),
+            userId: uid,
+            user_id: uid,
+            studentId: uid,
+            student_id: uid,
+            isVerified: verifiedFlag,
+            is_verified: verifiedFlag,
+          } as PYQ;
+        });
+        return filterByUserPrimary(normalized);
       }
     } catch (err) {
       console.warn("getUserUploads API notice, checking local query:", err);
     }
   }
 
-  // Fallback to searching all live/cached PYQs
+  // Fallback to searching all live/cached PYQs with primary userId matching
   const all = await listPYQs();
-  const userNameNorm = (user.name || "").toLowerCase().trim();
-  const regdNorm = (user.regdNo || "").toLowerCase().trim();
-  const serialNorm = (user.serialId || "").toLowerCase().trim();
-
-  return all.filter((p) => {
-    const up = (p.uploader_name || "").toLowerCase().trim();
-    if (!up) return false;
-    return (
-      up === userNameNorm ||
-      up.includes(userNameNorm) ||
-      (regdNorm && up.includes(regdNorm)) ||
-      (serialNorm && up.includes(serialNorm))
-    );
-  });
+  return filterByUserPrimary(all);
 }

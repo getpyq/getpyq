@@ -6,6 +6,12 @@ export interface PYQ {
   year: string;
   exam_type: string;
   uploader_name: string;
+  userId?: string;
+  user_id?: string;
+  studentId?: string;
+  student_id?: string;
+  isVerified?: boolean;
+  is_verified?: boolean;
   upvotes: number;
   downloads: number;
   content_type: string;

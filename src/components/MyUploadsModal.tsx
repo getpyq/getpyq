@@ -16,6 +16,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { motion, AnimatePresence } from "motion/react";
 
 export function MyUploadsModal() {
   const { user, isMyUploadsOpen, closeMyUploads } = useAuth();
@@ -41,39 +42,63 @@ export function MyUploadsModal() {
     }
   }, [isMyUploadsOpen, user]);
 
-  if (!isMyUploadsOpen || !user) return null;
+  useEffect(() => {
+    if (!isMyUploadsOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeMyUploads();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isMyUploadsOpen, closeMyUploads]);
 
   const totalDownloads = uploads.reduce((acc, p) => acc + (p.downloads || 0), 0);
   const totalUpvotes = uploads.reduce((acc, p) => acc + (p.upvotes || 0), 0);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-200"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) closeMyUploads();
-      }}
-    >
-      <div className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]">
-        {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold text-sm shadow-sm">
-              {user.name.charAt(0).toUpperCase()}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-slate-900 leading-tight">
-                  {user.name}
-                </h2>
+    <AnimatePresence>
+      {isMyUploadsOpen && user && (
+        <motion.div
+          key="my-uploads-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/55 backdrop-blur-sm font-sans"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeMyUploads();
+          }}
+        >
+          <motion.div
+            key="my-uploads-dialog"
+            role="dialog"
+            aria-modal="true"
+            initial={{ opacity: 0, y: 24, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 16, scale: 0.98 }}
+            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            className="relative w-full max-w-2xl bg-white rounded-t-3xl sm:rounded-3xl shadow-2xl shadow-slate-950/20 border border-slate-200/90 overflow-hidden flex flex-col max-h-[88vh]"
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-gradient-to-b from-emerald-50/60 via-white to-white">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center font-bold text-sm shadow-sm shadow-emerald-600/20">
+                  {user.name.charAt(0).toUpperCase()}
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-cabinet text-lg font-extrabold text-slate-900 leading-tight tracking-tight">
+                      {user.name}
+                    </h2>
                 <span className="px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-emerald-100 text-emerald-800 tracking-wider">
                   {user.role}
                 </span>
               </div>
               <p className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
-                <span>
-                  ID: <strong className="text-slate-700 font-mono">{user.serialId}</strong>
-                </span>
-                <span>•</span>
                 <span>
                   Regd: <strong className="text-slate-700 font-mono">{user.regdNo}</strong>
                 </span>
@@ -236,10 +261,12 @@ export function MyUploadsModal() {
             onClick={closeMyUploads}
             className="px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-200/60 rounded-lg transition"
           >
-            Close
-          </button>
-        </div>
-      </div>
-    </div>
+              Close
+              </button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

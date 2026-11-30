@@ -8,6 +8,7 @@ import {
   LogOut,
   FolderClock,
   ChevronDown,
+  ShieldCheck,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { useAuth } from "../context/AuthContext";
@@ -257,9 +258,6 @@ export default function Navbar() {
                             {user.name}
                           </p>
                           <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                            ID: <strong className="text-slate-700">{user.serialId}</strong>
-                          </p>
-                          <p className="text-[11px] text-slate-500 font-mono">
                             Regd: <strong className="text-slate-700">{user.regdNo}</strong>
                           </p>
                           <p className="text-[11px] text-slate-500 mt-0.5 truncate">
@@ -287,6 +285,17 @@ export default function Navbar() {
                             <UploadIcon className="w-4 h-4 text-emerald-600" />
                             <span>Upload New Paper</span>
                           </Link>
+
+                          {isAdmin && (
+                            <Link
+                              to="/admin"
+                              onClick={() => setProfileDropdownOpen(false)}
+                              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50/70 hover:bg-emerald-100 rounded-xl transition-colors duration-150 text-left cursor-pointer"
+                            >
+                              <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                              <span>Admin Portal</span>
+                            </Link>
+                          )}
 
                           <div className="my-1 border-t border-slate-100" />
 
@@ -361,11 +370,11 @@ export default function Navbar() {
                           {user.name}
                         </p>
                         <p className="text-[10px] text-slate-600 font-mono">
-                          {user.serialId} • {user.regdNo}
+                          Regd: {user.regdNo} • {user.branch}
                         </p>
                       </div>
                     </div>
-                    <div className="mt-2.5 pt-2 border-t border-emerald-200/60 flex items-center justify-between">
+                    <div className="mt-2.5 pt-2 border-t border-emerald-200/60 flex items-center justify-between gap-2 flex-wrap">
                       <button
                         onClick={() => {
                           setOpen(false);
@@ -376,6 +385,16 @@ export default function Navbar() {
                         <FolderClock className="w-3.5 h-3.5" />
                         <span>My Uploaded PYQs</span>
                       </button>
+                      {isAdmin && (
+                        <Link
+                          to="/admin"
+                          onClick={() => setOpen(false)}
+                          className="text-xs font-semibold text-emerald-800 hover:underline flex items-center gap-1"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>Admin Portal</span>
+                        </Link>
+                      )}
                       <button
                         onClick={() => {
                           setOpen(false);

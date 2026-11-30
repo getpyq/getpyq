@@ -16,6 +16,7 @@ import Terms from "./pages/Terms";
 import Disclaimer from "./pages/Disclaimer";
 import Privacy from "./pages/Privacy";
 import BranchDetail from "./pages/BranchDetail";
+import Admin from "./pages/Admin";
 import NotFound from "./pages/NotFound";
 import ErrorBoundary from "./components/ErrorBoundary";
 import Chatbot from "./components/Chatbot";
@@ -100,7 +101,17 @@ function PyqQueryParamRedirect() {
         const pathId = location.pathname.slice(5).trim();
         if (pathId && pathId !== "") {
           navigate(`/pyq?pyqId=${encodeURIComponent(pathId)}`, { replace: true });
+          return;
         }
+      }
+
+      // Case 3: Canonicalize case-variant /ADMIN or /admin.html or /ADMIN.html to /admin
+      const lowerPath = location.pathname.toLowerCase();
+      if (
+        (lowerPath === "/admin" && location.pathname !== "/admin") ||
+        lowerPath === "/admin.html"
+      ) {
+        navigate(`/admin${location.search || ""}`, { replace: true });
       }
     } catch {
       // ignore
@@ -108,18 +119,6 @@ function PyqQueryParamRedirect() {
   }, [location.search, location.pathname, navigate]);
 
   return null;
-}
-
-function AdminRedirect() {
-  useEffect(() => {
-    window.location.replace("/admin.html");
-  }, []);
-  return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
-      <div className="w-8 h-8 border-4 border-black border-t-amber-400 rounded-full animate-spin"></div>
-      <p className="font-bold text-sm font-share">Opening Admin Console...</p>
-    </div>
-  );
 }
 
 const pageTransitionVariants = {
@@ -150,6 +149,12 @@ const pageTransitionVariants = {
 
 function AnimatedRoutes() {
   const location = useLocation();
+  const routeMotionKey =
+    location.pathname.toLowerCase() === "/admin" ||
+    location.pathname.toLowerCase() === "/admin.html"
+      ? "/admin"
+      : location.pathname;
+
   return (
     <AnimatePresence
       mode="wait"
@@ -159,7 +164,7 @@ function AnimatedRoutes() {
       }}
     >
       <motion.div
-        key={location.pathname}
+        key={routeMotionKey}
         variants={pageTransitionVariants}
         initial="initial"
         animate="animate"
@@ -182,8 +187,8 @@ function AnimatedRoutes() {
           <Route path="/terms" element={<Terms />} />
           <Route path="/disclaimer" element={<Disclaimer />} />
           <Route path="/privacy" element={<Privacy />} />
-          <Route path="/admin" element={<AdminRedirect />} />
-          <Route path="/admin.html" element={<AdminRedirect />} />
+          <Route path="/admin" element={<Admin />} />
+          <Route path="/admin.html" element={<Navigate to="/admin" replace />} />
           <Route path="/database-status" element={<Navigate to="/" replace />} />
           <Route path="/verify-database" element={<Navigate to="/" replace />} />
           {/* Universal 404 Catch-All Page */}

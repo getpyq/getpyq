@@ -265,6 +265,7 @@ export default function Upload() {
       // Attach verified student contributor details
       fd.set("uploader_name", user.name);
       fd.append("userId", user.serialId);
+      fd.append("studentId", user.serialId);
       fd.append("regdNo", user.regdNo);
       fd.append("userBranch", user.branch);
 
@@ -274,7 +275,7 @@ export default function Upload() {
         await fulfillPaperRequest(requestId, res.id);
         toast.success(`Fulfilled student request for ${requestPaperName}!`);
       } else {
-        toast.success(`PYQ uploaded successfully by ${user.name} (${user.serialId})!`);
+        toast.success(`PYQ uploaded successfully by ${user.name}!`);
       }
       
       const colors = ["#F97316", "#2563EB", "#25D366", "#EAB308", "#EC4899", "#A855F7"];
@@ -632,12 +633,6 @@ export default function Upload() {
 
           {isAuthenticated && user ? (
             <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-2xl p-4 shadow-xs">
-              <label className="text-[11px] font-bold text-emerald-900 uppercase tracking-wider block mb-2 flex items-center justify-between">
-                <span>Verified Contributor Credit</span>
-                <span className="text-[10px] font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
-                  Auto-Attributed
-                </span>
-              </label>
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold text-sm shadow-xs shrink-0">
                   {user.name.charAt(0).toUpperCase()}
@@ -652,7 +647,7 @@ export default function Upload() {
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 font-mono mt-0.5">
-                    ID: <strong>{user.serialId}</strong> • Regd No: <strong>{user.regdNo}</strong> • {user.branch}
+                    Regd No: <strong>{user.regdNo}</strong> • {user.branch}
                   </p>
                 </div>
               </div>

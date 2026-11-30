@@ -38,9 +38,11 @@ function getOrCreateSheet(name) {
         "uploadedBy",
         "uploadTimestamp",
         "upvotes",
-        "downloads"
+        "downloads",
+        "studentId",
+        "isVerified"
       ]);
-      sheet.getRange("A1:L1").setFontWeight("bold").setBackground("#F3F4F6");
+      sheet.getRange("A1:N1").setFontWeight("bold").setBackground("#F3F4F6");
     } else if (name === "Solutions") {
       sheet.appendRow([
         "id",
@@ -85,32 +87,192 @@ function getOrCreateSheet(name) {
         "branch",        // C: Branch / Discipline
         "regdNo",        // D: BPUT Registration Number
         "email",         // E: Email Address
-        "passwordHash",  // F: SHA-256 Hashed Password
+        "password",      // F: Plain-text Password
         "role",          // G: contributor or admin
         "createdAt",     // H: ISO Creation Timestamp
         "otpCode",       // I: 6-digit OTP code for password reset
         "otpExpiry"      // J: Expiry timestamp for OTP
       ]);
       sheet.getRange("A1:J1").setFontWeight("bold").setBackground("#F3F4F6");
-      // Seed default admin account (Admin@123)
+      // Seed default admin account in Google Sheet
       sheet.appendRow([
         "ADM000001",
         "GetPYQ Admin",
         "CSE",
         "0000000000",
         "admin@getpyq.com",
-        "c8c4a4f89d2d8804680879ec3798aa124cfbe327ecad8828abddf0a51c72dd89",
+        "Admin@123",
         "admin",
         new Date().toISOString(),
         "",
         ""
       ]);
     }
+  } else if (name === "Papers") {
+    ensurePapersSheetSchema(sheet);
+  } else if (name === "Users") {
+    ensureUsersSheetSchema(sheet);
   }
   return sheet;
 }
 
-// Dynamic column mapping helper so both 11-column and 12-column sheets work perfectly without error
+// Ensures existing "Papers" sheets include "studentId" (or "userId") and "isVerified" (default false) columns without shifting A..L
+function ensurePapersSheetSchema(sheet) {
+  var lastCol = Math.max(sheet.getLastColumn(), 1);
+  var headerRow = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var headersLower = headerRow.map(function(h) { return String(h || "").trim().toLowerCase(); });
+
+  if (
+    headersLower.indexOf("studentid") === -1 &&
+    headersLower.indexOf("student_id") === -1 &&
+    headersLower.indexOf("userid") === -1 &&
+    headersLower.indexOf("user_id") === -1
+  ) {
+    lastCol += 1;
+    sheet.getRange(1, lastCol).setValue("studentId").setFontWeight("bold").setBackground("#F3F4F6");
+    headersLower.push("studentid");
+  }
+
+  var verifiedColIdx = headersLower.indexOf("isverified");
+  if (verifiedColIdx === -1) verifiedColIdx = headersLower.indexOf("is_verified");
+  if (verifiedColIdx === -1) verifiedColIdx = headersLower.indexOf("verified");
+  if (verifiedColIdx === -1) {
+    lastCol += 1;
+    sheet.getRange(1, lastCol).setValue("isVerified").setFontWeight("bold").setBackground("#F3F4F6");
+    verifiedColIdx = lastCol - 1;
+  }
+
+  var lastRow = sheet.getLastRow();
+  if (lastRow > 1 && verifiedColIdx !== -1) {
+    var colRange = sheet.getRange(2, verifiedColIdx + 1, lastRow - 1, 1);
+    var vals = colRange.getValues();
+    var dirty = false;
+    for (var i = 0; i < vals.length; i++) {
+      var raw = vals[i][0];
+      if (raw === "" || raw === null || raw === undefined) {
+        vals[i][0] = false;
+        dirty = true;
+      }
+    }
+    if (dirty) {
+      colRange.setValues(vals);
+    }
+  }
+}
+
+function normalizeVerifiedFlag(raw) {
+  return raw === true || String(raw || "").trim().toLowerCase() === "true";
+}
+
+// Ensures existing "Users" sheets include a normalized "role" column, plain-text "password" header, and a seeded admin account
+function ensureUsersSheetSchema(sheet) {
+  var lastCol = Math.max(sheet.getLastColumn(), 1);
+  var headerRow = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var headersLower = headerRow.map(function(h) { return String(h || "").trim().toLowerCase(); });
+
+  var roleColIdx = headersLower.indexOf("role");
+  var serialColIdx = headersLower.indexOf("serialid") !== -1 ? headersLower.indexOf("serialid") : 0;
+  var emailColIdx = headersLower.indexOf("email") !== -1 ? headersLower.indexOf("email") : 4;
+  var passColIdx = headersLower.indexOf("password");
+  if (passColIdx === -1) passColIdx = headersLower.indexOf("passwordhash");
+
+  // Rename legacy passwordHash header to password
+  if (passColIdx !== -1 && headersLower[passColIdx] === "passwordhash") {
+    sheet.getRange(1, passColIdx + 1).setValue("password");
+  }
+
+  // Insert "role" column at G (col 7) if missing on legacy 9-column Users sheets
+  if (roleColIdx === -1) {
+    var insertAt = Math.min(7, lastCol + 1);
+    if (insertAt <= lastCol) {
+      sheet.insertColumnBefore(insertAt);
+    }
+    sheet.getRange(1, insertAt).setValue("role").setFontWeight("bold").setBackground("#F3F4F6");
+    roleColIdx = insertAt - 1;
+    if (emailColIdx >= roleColIdx) emailColIdx += 1;
+    if (passColIdx >= roleColIdx) passColIdx += 1;
+  }
+
+  // Normalize all existing rows so every user has either "contributor" or "admin"
+  var lastRow = sheet.getLastRow();
+  var hasAdmin = false;
+  if (lastRow > 1) {
+    var allValues = sheet.getRange(2, 1, lastRow - 1, Math.max(sheet.getLastColumn(), roleColIdx + 1)).getValues();
+    for (var i = 0; i < allValues.length; i++) {
+      var serialVal = String(allValues[i][serialColIdx] || "").trim().toUpperCase();
+      var emailVal = String(allValues[i][emailColIdx] || "").trim().toLowerCase();
+      var currentRole = String(allValues[i][roleColIdx] || "").trim().toLowerCase();
+      var targetRole = currentRole;
+
+      if (targetRole !== "admin" && targetRole !== "contributor") {
+        targetRole = (serialVal.indexOf("ADM") === 0 || emailVal === "admin@getpyq.com") ? "admin" : "contributor";
+        sheet.getRange(i + 2, roleColIdx + 1).setValue(targetRole);
+      }
+      if (targetRole === "admin") hasAdmin = true;
+
+      // Convert legacy seeded default admin SHA-256 hash to plain text so sheet stays plain text
+      if (
+        passColIdx !== -1 &&
+        String(allValues[i][passColIdx] || "").trim() === "c8c4a4f89d2d8804680879ec3798aa124cfbe327ecad8828abddf0a51c72dd89"
+      ) {
+        sheet.getRange(i + 2, passColIdx + 1).setValue("Admin@123");
+      }
+    }
+  }
+
+  // Ensure default admin exists in sheet if sheet had no admin account yet
+  if (!hasAdmin) {
+    sheet.appendRow([
+      "ADM000001",
+      "GetPYQ Admin",
+      "CSE",
+      "0000000000",
+      "admin@getpyq.com",
+      "Admin@123",
+      "admin",
+      new Date().toISOString(),
+      "",
+      ""
+    ]);
+  }
+}
+
+function getUsersColumnMap(sheet) {
+  var lastCol = Math.max(sheet.getLastColumn(), 1);
+  var headerRow = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var map = {
+    serialId: 0,
+    name: 1,
+    branch: 2,
+    regdNo: 3,
+    email: 4,
+    password: 5,
+    role: 6,
+    createdAt: 7,
+    otpCode: 8,
+    otpExpiry: 9
+  };
+  for (var c = 0; c < headerRow.length; c++) {
+    var h = String(headerRow[c] || "").trim().toLowerCase();
+    if (h === "serialid" || h === "id") map.serialId = c;
+    else if (h === "name") map.name = c;
+    else if (h === "branch") map.branch = c;
+    else if (h === "regdno" || h === "regd_no") map.regdNo = c;
+    else if (h === "email") map.email = c;
+    else if (h === "password" || h === "passwordhash") map.password = c;
+    else if (h === "role") map.role = c;
+    else if (h === "createdat" || h === "created_at") map.createdAt = c;
+    else if (h === "otpcode") map.otpCode = c;
+    else if (h === "otpexpiry") map.otpExpiry = c;
+  }
+  return map;
+}
+
+function normalizeUserRole(raw) {
+  return String(raw || "").trim().toLowerCase() === "admin" ? "admin" : "contributor";
+}
+
+// Dynamic column mapping helper so 11-col, 12-col, and 14-col Papers sheets work cleanly
 function getPapersColumnMap(sheet) {
   var lastCol = Math.max(sheet.getLastColumn(), 1);
   var headerRow = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
@@ -127,7 +289,9 @@ function getPapersColumnMap(sheet) {
     uploadedBy: 7,
     uploadTimestamp: 8,
     upvotes: 9,
-    downloads: 10
+    downloads: 10,
+    userId: -1,
+    isVerified: -1
   };
 
   for (var c = 0; c < headerRow.length; c++) {
@@ -144,9 +308,20 @@ function getPapersColumnMap(sheet) {
     else if (h === "uploadtimestamp" || h === "timestamp" || h === "created_at") map.uploadTimestamp = c;
     else if (h === "upvotes") map.upvotes = c;
     else if (h === "downloads") map.downloads = c;
+    else if (
+      h === "studentid" ||
+      h === "student_id" ||
+      h === "userid" ||
+      h === "user_id" ||
+      h === "uploaderid" ||
+      h === "uploader_id"
+    ) {
+      map.userId = c;
+    }
+    else if (h === "isverified" || h === "is_verified" || h === "verified") map.isVerified = c;
   }
 
-  // If fileName column not explicitly named but sheet has 12 columns, assume standard order
+  // If fileName column not explicitly named but sheet has 12+ columns, assume standard order
   if (map.fileName === -1 && headerRow.length >= 12) {
     map.fileName = 6;
     map.fileID = 7;
@@ -155,6 +330,8 @@ function getPapersColumnMap(sheet) {
     map.upvotes = 10;
     map.downloads = 11;
   }
+  if (map.userId === -1 && headerRow.length >= 13) map.userId = 12;
+  if (map.isVerified === -1 && headerRow.length >= 14) map.isVerified = 13;
   
   return map;
 }
@@ -183,7 +360,7 @@ function doGet(e) {
       jsonResponse = calculateStats();
     } else if (action === "getRequests") {
       jsonResponse = getAllRequests();
-    } else if (action === "updatePYQ" || action === "update" || action === "editPYQ" || action === "edit") {
+    } else if (action === "updatePYQ" || action === "update" || action === "editPYQ" || action === "edit" || action === "verifyPYQ" || action === "toggleVerify") {
       jsonResponse = handleUpdatePYQ(e.parameter);
     } else if (action === "deletePYQ" || action === "delete") {
       var idToDelete = e.parameter.pyqId || e.parameter.id;
@@ -195,6 +372,8 @@ function doGet(e) {
       jsonResponse = getAllContacts();
     } else if (action === "getUserUploads" || action === "userUploads") {
       jsonResponse = handleGetUserUploads(e.parameter);
+    } else if (action === "getUsers") {
+      jsonResponse = handleGetUsers(e.parameter);
     } else {
       // Default: fetch all papers
       jsonResponse = getAllPapers();
@@ -222,7 +401,7 @@ function doPost(e) {
       jsonResponse = handleReplaceFile(data);
     } else if (action === "upvote") {
       jsonResponse = handleUpvote(data.pyqId);
-    } else if (action === "updatePYQ" || action === "update" || action === "editPYQ" || action === "edit") {
+    } else if (action === "updatePYQ" || action === "update" || action === "editPYQ" || action === "edit" || action === "verifyPYQ" || action === "toggleVerify") {
       jsonResponse = handleUpdatePYQ(data);
     } else if (action === "deletePYQ" || action === "delete") {
       jsonResponse = handleDeletePYQ(data);
@@ -230,6 +409,10 @@ function doPost(e) {
       jsonResponse = handleSignup(data);
     } else if (action === "login") {
       jsonResponse = handleLogin(data);
+    } else if (action === "getUsers") {
+      jsonResponse = handleGetUsers(data);
+    } else if (action === "updateUserRole") {
+      jsonResponse = handleUpdateUserRole(data);
     } else if (action === "sendOTP" || action === "forgotPassword") {
       jsonResponse = handleSendOTP(data);
     } else if (action === "verifyOTP") {
@@ -336,6 +519,10 @@ function handleUpload(data) {
   var paperType = String(data.paperType || data.exam_type || "Regular/Back").trim();
   var fileBase64 = data.fileBase64;
   var uploadedBy = data.uploadedBy || "Anonymous Member";
+  var userId = String(
+    data.studentId || data.student_id || data.userId || data.user_id || data.uploaderId || ""
+  ).trim().toUpperCase();
+  var isVerified = normalizeVerifiedFlag(data.isVerified !== undefined ? data.isVerified : data.is_verified);
 
   // Strictly enforce structured file format for Google Drive storage: Branch_Sem_Subject_Year_Type.extension
   var ext = "pdf";
@@ -466,37 +653,23 @@ function handleUpload(data) {
   var pyqId = ("000000" + nextSerial).slice(-6);
   var timestamp = new Date().toISOString();
   
-  if (map.fileName !== -1) {
-    sheet.appendRow([
-      pyqId,
-      paperName, // Strictly subject name only!
-      branch,
-      semester,
-      academicYear,
-      paperType,
-      fileName,  // New column for file name!
-      fileId,
-      uploadedBy,
-      timestamp,
-      0, // Initial Upvotes
-      0  // Initial Downloads
-    ]);
-  } else {
-    // If user has the 11-column sheet without fileName column
-    sheet.appendRow([
-      pyqId,
-      paperName,
-      branch,
-      semester,
-      academicYear,
-      paperType,
-      fileId,
-      uploadedBy,
-      timestamp,
-      0,
-      0
-    ]);
-  }
+  var totalCols = Math.max(sheet.getLastColumn(), map.userId + 1, map.isVerified + 1, 14);
+  var newRow = new Array(totalCols).join(",").split(",").map(function() { return ""; });
+  if (map.pyqId !== -1) newRow[map.pyqId] = pyqId;
+  if (map.paperName !== -1) newRow[map.paperName] = paperName;
+  if (map.branch !== -1) newRow[map.branch] = branch;
+  if (map.semester !== -1) newRow[map.semester] = semester;
+  if (map.academicYear !== -1) newRow[map.academicYear] = academicYear;
+  if (map.paperType !== -1) newRow[map.paperType] = paperType;
+  if (map.fileName !== -1) newRow[map.fileName] = fileName;
+  if (map.fileID !== -1) newRow[map.fileID] = fileId;
+  if (map.uploadedBy !== -1) newRow[map.uploadedBy] = uploadedBy;
+  if (map.uploadTimestamp !== -1) newRow[map.uploadTimestamp] = timestamp;
+  if (map.upvotes !== -1) newRow[map.upvotes] = 0;
+  if (map.downloads !== -1) newRow[map.downloads] = 0;
+  if (map.userId !== -1) newRow[map.userId] = userId;
+  if (map.isVerified !== -1) newRow[map.isVerified] = isVerified;
+  sheet.appendRow(newRow);
   
   invalidateScriptCache();
   return {
@@ -507,6 +680,9 @@ function handleUpload(data) {
     fileId: fileId,
     fileName: fileName,
     paperName: paperName,
+    userId: userId,
+    studentId: userId,
+    isVerified: isVerified,
     message: "Paper uploaded and stored successfully!"
   };
 }
@@ -546,6 +722,8 @@ function getAllPapers() {
     var fId = map.fileID !== -1 ? String(rows[i][map.fileID] || "") : "";
     var fName = map.fileName !== -1 ? String(rows[i][map.fileName] || "") : "";
     var subj = String(rows[i][map.paperName] || "");
+    var rowUserId = map.userId !== -1 ? String(rows[i][map.userId] || "").trim().toUpperCase() : "";
+    var rowVerified = map.isVerified !== -1 ? normalizeVerifiedFlag(rows[i][map.isVerified]) : false;
 
     papers.push({
       id: formattedId,
@@ -560,6 +738,12 @@ function getAllPapers() {
       fileId: fId,
       file_url: fId ? "https://drive.google.com/file/d/" + fId + "/view?usp=drive_link" : "",
       uploader_name: map.uploadedBy !== -1 ? String(rows[i][map.uploadedBy] || "Anonymous Member") : "Anonymous Member",
+      userId: rowUserId,
+      user_id: rowUserId,
+      studentId: rowUserId,
+      student_id: rowUserId,
+      isVerified: rowVerified,
+      is_verified: rowVerified,
       created_at: map.uploadTimestamp !== -1 ? String(rows[i][map.uploadTimestamp] || new Date().toISOString()) : new Date().toISOString(),
       upvotes: map.upvotes !== -1 ? Number(rows[i][map.upvotes] || 0) : 0,
       downloads: map.downloads !== -1 ? Number(rows[i][map.downloads] || 0) : 0,
@@ -822,6 +1006,34 @@ function handleUpdatePYQ(data) {
         if (newFileId && map.fileID !== -1) {
           sheet.getRange(rowIndex, map.fileID + 1).setValue(newFileId);
         }
+      }
+
+      // Update uploader studentId / userId if provided
+      if (
+        (data.studentId !== undefined ||
+          data.student_id !== undefined ||
+          data.userId !== undefined ||
+          data.user_id !== undefined) &&
+        map.userId !== -1
+      ) {
+        var rawUid =
+          data.studentId !== undefined
+            ? data.studentId
+            : data.student_id !== undefined
+            ? data.student_id
+            : data.userId !== undefined
+            ? data.userId
+            : data.user_id;
+        var newUserId = String(rawUid).trim().toUpperCase();
+        sheet.getRange(rowIndex, map.userId + 1).setValue(newUserId);
+      }
+
+      // Update isVerified boolean status if provided
+      if ((data.isVerified !== undefined || data.is_verified !== undefined) && map.isVerified !== -1) {
+        var nextVerified = normalizeVerifiedFlag(
+          data.isVerified !== undefined ? data.isVerified : data.is_verified
+        );
+        sheet.getRange(rowIndex, map.isVerified + 1).setValue(nextVerified);
       }
 
       updated = true;
@@ -1182,9 +1394,10 @@ function hashPassword(password) {
   return hash;
 }
 
-// Student contributor signup with auto-generated Serial ID (STUxxxxxx)
+// Student contributor signup with auto-generated Serial ID (STUxxxxxx) & default role "contributor"
 function handleSignup(data) {
   var sheet = getOrCreateSheet("Users");
+  var colMap = getUsersColumnMap(sheet);
   var rows = sheet.getDataRange().getValues();
 
   var name = String(data.name || "").trim();
@@ -1202,9 +1415,9 @@ function handleSignup(data) {
   // Check for duplicate email or BPUT registration number
   var maxStuNum = 0;
   for (var i = 1; i < rows.length; i++) {
-    var rowEmail = String(rows[i][4] || "").trim().toLowerCase();
-    var rowRegd = String(rows[i][3] || "").trim().toUpperCase();
-    var rowSerial = String(rows[i][0] || "").trim().toUpperCase();
+    var rowEmail = String(rows[i][colMap.email] || "").trim().toLowerCase();
+    var rowRegd = String(rows[i][colMap.regdNo] || "").trim().toUpperCase();
+    var rowSerial = String(rows[i][colMap.serialId] || "").trim().toUpperCase();
 
     if (rowEmail === email) {
       return { error: "This email is already registered. Please sign in instead." };
@@ -1225,21 +1438,18 @@ function handleSignup(data) {
   var nextNum = maxStuNum + 1;
   var serialId = "STU" + ("000000" + nextNum).slice(-6);
   var createdAt = new Date().toISOString();
-  var passwordHash = hashPassword(password);
   var role = "contributor";
 
-  sheet.appendRow([
-    serialId,
-    name,
-    branch,
-    regdNo,
-    email,
-    passwordHash,
-    role,
-    createdAt,
-    "", // otpCode
-    ""  // otpExpiry
-  ]);
+  var newRow = new Array(Math.max(sheet.getLastColumn(), 10)).join(",").split(",").map(function() { return ""; });
+  newRow[colMap.serialId] = serialId;
+  newRow[colMap.name] = name;
+  newRow[colMap.branch] = branch;
+  newRow[colMap.regdNo] = regdNo;
+  newRow[colMap.email] = email;
+  newRow[colMap.password] = password;
+  newRow[colMap.role] = role;
+  newRow[colMap.createdAt] = createdAt;
+  sheet.appendRow(newRow);
 
   return {
     success: true,
@@ -1256,9 +1466,10 @@ function handleSignup(data) {
   };
 }
 
-// Contributor / Admin login via Email OR BPUT Regd No + Password
+// Contributor / Admin login via Email, BPUT Regd No, or Serial ID + Plain-text Password from Google Sheet
 function handleLogin(data) {
   var sheet = getOrCreateSheet("Users");
+  var colMap = getUsersColumnMap(sheet);
   var rows = sheet.getDataRange().getValues();
 
   var identifier = String(data.identifier || "").trim();
@@ -1269,21 +1480,30 @@ function handleLogin(data) {
 
   var cleanLower = identifier.toLowerCase();
   var cleanUpper = identifier.toUpperCase();
-  var inputHash = hashPassword(password);
 
   for (var i = 1; i < rows.length; i++) {
-    var rowSerial = String(rows[i][0] || "").trim().toUpperCase();
-    var rowName = String(rows[i][1] || "").trim();
-    var rowBranch = String(rows[i][2] || "").trim();
-    var rowRegd = String(rows[i][3] || "").trim().toUpperCase();
-    var rowEmail = String(rows[i][4] || "").trim().toLowerCase();
-    var storedHash = String(rows[i][5] || "").trim();
-    var rowRole = String(rows[i][6] || "contributor").trim().toLowerCase();
-    var rowCreatedAt = String(rows[i][7] || "").trim();
+    var rowSerial = String(rows[i][colMap.serialId] || "").trim().toUpperCase();
+    var rowName = String(rows[i][colMap.name] || "").trim();
+    var rowBranch = String(rows[i][colMap.branch] || "").trim();
+    var rowRegd = String(rows[i][colMap.regdNo] || "").trim().toUpperCase();
+    var rowEmail = String(rows[i][colMap.email] || "").trim().toLowerCase();
+    var storedPassword = String(rows[i][colMap.password] || "").trim();
+    var rowRole = normalizeUserRole(rows[i][colMap.role]);
+    var rowCreatedAt = String(rows[i][colMap.createdAt] || "").trim();
 
     var isMatch = (rowEmail === cleanLower) || (rowRegd === cleanUpper) || (rowSerial === cleanUpper);
     if (isMatch) {
-      if (storedHash === inputHash || storedHash === password) {
+      var isPlainMatch = storedPassword === password;
+      var isLegacyHashMatch =
+        !isPlainMatch &&
+        storedPassword.length === 64 &&
+        /^[a-f0-9]{64}$/i.test(storedPassword) &&
+        storedPassword.toLowerCase() === hashPassword(password);
+
+      if (isPlainMatch || isLegacyHashMatch) {
+        if (isLegacyHashMatch) {
+          sheet.getRange(i + 1, colMap.password + 1).setValue(password);
+        }
         return {
           success: true,
           message: "Signed in successfully.",
@@ -1303,12 +1523,68 @@ function handleLogin(data) {
     }
   }
 
-  return { error: "No student account found with this Email or BPUT Registration Number." };
+  return { error: "No account found with this Email, ID, or BPUT Registration Number." };
+}
+
+// Lists sanitized user records with role ("contributor" | "admin") for Admin Portal
+function handleGetUsers(data) {
+  if (normalizeUserRole(data && data.requesterRole) !== "admin") {
+    return { error: "Administrator privileges required." };
+  }
+  var sheet = getOrCreateSheet("Users");
+  var colMap = getUsersColumnMap(sheet);
+  var rows = sheet.getDataRange().getValues();
+  if (rows.length <= 1) return [];
+
+  var list = [];
+  for (var i = 1; i < rows.length; i++) {
+    var serialId = String(rows[i][colMap.serialId] || "").trim().toUpperCase();
+    var email = String(rows[i][colMap.email] || "").trim().toLowerCase();
+    if (!serialId && !email) continue;
+    list.push({
+      serialId: serialId,
+      name: String(rows[i][colMap.name] || "").trim(),
+      branch: String(rows[i][colMap.branch] || "").trim(),
+      regdNo: String(rows[i][colMap.regdNo] || "").trim().toUpperCase(),
+      email: email,
+      role: normalizeUserRole(rows[i][colMap.role]),
+      createdAt: String(rows[i][colMap.createdAt] || "").trim()
+    });
+  }
+  return list;
+}
+
+// Updates a user's role in the Users sheet ("contributor" | "admin")
+function handleUpdateUserRole(data) {
+  if (normalizeUserRole(data && data.requesterRole) !== "admin") {
+    return { error: "Administrator privileges required." };
+  }
+  var targetSerial = String(data.serialId || "").trim().toUpperCase();
+  var targetRole = normalizeUserRole(data.role);
+  if (!targetSerial) return { error: "Target user serialId is required." };
+
+  var sheet = getOrCreateSheet("Users");
+  var colMap = getUsersColumnMap(sheet);
+  var rows = sheet.getDataRange().getValues();
+
+  for (var i = 1; i < rows.length; i++) {
+    var rowSerial = String(rows[i][colMap.serialId] || "").trim().toUpperCase();
+    if (rowSerial === targetSerial) {
+      sheet.getRange(i + 1, colMap.role + 1).setValue(targetRole);
+      return {
+        success: true,
+        message: "Updated role for " + rowSerial + " to " + targetRole + ".",
+        role: targetRole
+      };
+    }
+  }
+  return { error: "User account not found." };
 }
 
 // Dispatches a 6-digit verification code to the student's registered email via MailApp.sendEmail
 function handleSendOTP(data) {
   var sheet = getOrCreateSheet("Users");
+  var colMap = getUsersColumnMap(sheet);
   var rows = sheet.getDataRange().getValues();
 
   var identifier = String(data.identifier || "").trim();
@@ -1318,10 +1594,10 @@ function handleSendOTP(data) {
   var cleanUpper = identifier.toUpperCase();
 
   for (var i = 1; i < rows.length; i++) {
-    var rowSerial = String(rows[i][0] || "").trim().toUpperCase();
-    var rowName = String(rows[i][1] || "").trim();
-    var rowRegd = String(rows[i][3] || "").trim().toUpperCase();
-    var rowEmail = String(rows[i][4] || "").trim().toLowerCase();
+    var rowSerial = String(rows[i][colMap.serialId] || "").trim().toUpperCase();
+    var rowName = String(rows[i][colMap.name] || "").trim();
+    var rowRegd = String(rows[i][colMap.regdNo] || "").trim().toUpperCase();
+    var rowEmail = String(rows[i][colMap.email] || "").trim().toLowerCase();
 
     var isMatch = (rowEmail === cleanLower) || (rowRegd === cleanUpper) || (rowSerial === cleanUpper);
     if (isMatch) {
@@ -1329,9 +1605,9 @@ function handleSendOTP(data) {
       var otpCode = Math.floor(100000 + Math.random() * 900000).toString();
       var expiryTs = (Date.now() + 15 * 60 * 1000).toString(); // 15 mins expiry
 
-      // Save OTP into Columns I and J (1-indexed row is i + 1, col 9 and 10)
-      sheet.getRange(i + 1, 9).setValue(otpCode);
-      sheet.getRange(i + 1, 10).setValue(expiryTs);
+      // Save OTP into otpCode and otpExpiry columns
+      sheet.getRange(i + 1, colMap.otpCode + 1).setValue(otpCode);
+      sheet.getRange(i + 1, colMap.otpExpiry + 1).setValue(expiryTs);
 
       // Send OTP via Google Apps Script MailApp
       try {
@@ -1376,6 +1652,7 @@ function handleSendOTP(data) {
 // Verifies the 6-digit OTP code entered by the user
 function handleVerifyOTP(data) {
   var sheet = getOrCreateSheet("Users");
+  var colMap = getUsersColumnMap(sheet);
   var rows = sheet.getDataRange().getValues();
 
   var identifier = String(data.identifier || "").trim();
@@ -1388,11 +1665,11 @@ function handleVerifyOTP(data) {
   var cleanUpper = identifier.toUpperCase();
 
   for (var i = 1; i < rows.length; i++) {
-    var rowSerial = String(rows[i][0] || "").trim().toUpperCase();
-    var rowRegd = String(rows[i][3] || "").trim().toUpperCase();
-    var rowEmail = String(rows[i][4] || "").trim().toLowerCase();
-    var storedOtp = String(rows[i][8] || "").trim();
-    var storedExpiry = Number(rows[i][9] || 0);
+    var rowSerial = String(rows[i][colMap.serialId] || "").trim().toUpperCase();
+    var rowRegd = String(rows[i][colMap.regdNo] || "").trim().toUpperCase();
+    var rowEmail = String(rows[i][colMap.email] || "").trim().toLowerCase();
+    var storedOtp = String(rows[i][colMap.otpCode] || "").trim();
+    var storedExpiry = Number(rows[i][colMap.otpExpiry] || 0);
 
     var isMatch = (rowEmail === cleanLower) || (rowRegd === cleanUpper) || (rowSerial === cleanUpper);
     if (isMatch) {
@@ -1412,6 +1689,7 @@ function handleVerifyOTP(data) {
 // Updates student's password after validating OTP
 function handleResetPassword(data) {
   var sheet = getOrCreateSheet("Users");
+  var colMap = getUsersColumnMap(sheet);
   var rows = sheet.getDataRange().getValues();
 
   var identifier = String(data.identifier || "").trim();
@@ -1426,11 +1704,11 @@ function handleResetPassword(data) {
   var cleanUpper = identifier.toUpperCase();
 
   for (var i = 1; i < rows.length; i++) {
-    var rowSerial = String(rows[i][0] || "").trim().toUpperCase();
-    var rowRegd = String(rows[i][3] || "").trim().toUpperCase();
-    var rowEmail = String(rows[i][4] || "").trim().toLowerCase();
-    var storedOtp = String(rows[i][8] || "").trim();
-    var storedExpiry = Number(rows[i][9] || 0);
+    var rowSerial = String(rows[i][colMap.serialId] || "").trim().toUpperCase();
+    var rowRegd = String(rows[i][colMap.regdNo] || "").trim().toUpperCase();
+    var rowEmail = String(rows[i][colMap.email] || "").trim().toLowerCase();
+    var storedOtp = String(rows[i][colMap.otpCode] || "").trim();
+    var storedExpiry = Number(rows[i][colMap.otpExpiry] || 0);
 
     var isMatch = (rowEmail === cleanLower) || (rowRegd === cleanUpper) || (rowSerial === cleanUpper);
     if (isMatch) {
@@ -1441,11 +1719,10 @@ function handleResetPassword(data) {
         return { error: "OTP code has expired. Please request a new one." };
       }
 
-      // Update password hash and clear OTP
-      var newHash = hashPassword(newPassword);
-      sheet.getRange(i + 1, 6).setValue(newHash); // Column F: passwordHash
-      sheet.getRange(i + 1, 9).setValue("");      // Column I: otpCode cleared
-      sheet.getRange(i + 1, 10).setValue("");     // Column J: otpExpiry cleared
+      // Store updated password in plain text and clear OTP
+      sheet.getRange(i + 1, colMap.password + 1).setValue(newPassword);
+      sheet.getRange(i + 1, colMap.otpCode + 1).setValue("");
+      sheet.getRange(i + 1, colMap.otpExpiry + 1).setValue("");
 
       return {
         success: true,
@@ -1457,7 +1734,9 @@ function handleResetPassword(data) {
   return { error: "User account not found." };
 }
 
-// Retrieves all previous year question papers uploaded by a specific user
+// Retrieves all previous year question papers uploaded by a specific user.
+// Filters primarily by exact studentId/userId column when recorded on the row,
+// falling back to uploadedBy match only for legacy rows without studentId.
 function handleGetUserUploads(data) {
   var sheet = getOrCreateSheet("Papers");
   var rows = sheet.getDataRange().getValues();
@@ -1467,7 +1746,9 @@ function handleGetUserUploads(data) {
 
   var searchName = String(data.name || "").trim().toLowerCase();
   var searchRegd = String(data.regdNo || "").trim().toLowerCase();
-  var searchUserId = String(data.userId || "").trim().toLowerCase();
+  var searchUserId = String(
+    data.studentId || data.student_id || data.userId || data.user_id || ""
+  ).trim().toLowerCase();
 
   var userPapers = [];
 
@@ -1480,18 +1761,27 @@ function handleGetUserUploads(data) {
       formattedId = ("000000" + formattedId).slice(-6);
     }
 
-    var uploadedBy = String(rows[i][map.uploadedBy] || "").trim();
+    var uploadedBy = map.uploadedBy !== -1 ? String(rows[i][map.uploadedBy] || "").trim() : "";
     var uploadedByLower = uploadedBy.toLowerCase();
+    var rowUserIdOriginal = map.userId !== -1 ? String(rows[i][map.userId] || "").trim().toUpperCase() : "";
+    var rowUserIdLower = rowUserIdOriginal.toLowerCase();
 
     var isMatch = false;
-    if (searchName && uploadedByLower.indexOf(searchName) !== -1) isMatch = true;
-    if (searchRegd && uploadedByLower.indexOf(searchRegd) !== -1) isMatch = true;
-    if (searchUserId && uploadedByLower.indexOf(searchUserId) !== -1) isMatch = true;
+    if (rowUserIdLower) {
+      // Primary filter: when studentId/userId is recorded on the paper row, match strictly by ID
+      isMatch = Boolean(searchUserId) && rowUserIdLower === searchUserId;
+    } else {
+      // Legacy fallback only when row has no studentId
+      if (searchUserId && uploadedByLower === searchUserId) isMatch = true;
+      if (searchRegd && uploadedByLower.indexOf(searchRegd) !== -1) isMatch = true;
+      if (searchName && uploadedByLower === searchName) isMatch = true;
+    }
 
     if (isMatch) {
       var fId = map.fileID !== -1 ? String(rows[i][map.fileID] || "").trim() : "";
       var fName = map.fileName !== -1 ? String(rows[i][map.fileName] || "").trim() : "";
       var driveUrl = fId ? "https://drive.google.com/file/d/" + fId + "/view?usp=drive_link" : "";
+      var rowVerified = map.isVerified !== -1 ? normalizeVerifiedFlag(rows[i][map.isVerified]) : false;
 
       userPapers.push({
         id: formattedId,
@@ -1506,10 +1796,18 @@ function handleGetUserUploads(data) {
         file_id: fId,
         fileId: fId,
         file_url: driveUrl,
+        uploader_name: uploadedBy,
+        uploadedBy: uploadedBy,
         uploaded_name: uploadedBy,
-        created_at: String(rows[i][map.uploadTimestamp] || ""),
-        upvotes: Number(rows[i][map.upvotes] || 0),
-        downloads: Number(rows[i][map.downloads] || 0),
+        userId: rowUserIdOriginal,
+        user_id: rowUserIdOriginal,
+        studentId: rowUserIdOriginal,
+        student_id: rowUserIdOriginal,
+        isVerified: rowVerified,
+        is_verified: rowVerified,
+        created_at: map.uploadTimestamp !== -1 ? String(rows[i][map.uploadTimestamp] || "") : "",
+        upvotes: map.upvotes !== -1 ? Number(rows[i][map.upvotes] || 0) : 0,
+        downloads: map.downloads !== -1 ? Number(rows[i][map.downloads] || 0) : 0,
         content_type: "application/pdf"
       });
     }
