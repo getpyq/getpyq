@@ -4,18 +4,30 @@ import path from 'path';
 import { defineConfig, type Plugin } from 'vite';
 
 function adminSpaFallbackPlugin(): Plugin {
+  const rewriteMiddleware = (req: { url?: string }, _res: unknown, next: () => void) => {
+    if (req.url) {
+      const [pathname, search] = req.url.split('?');
+      const lower = (pathname || '').toLowerCase();
+      if (
+        lower === '/admin.html' ||
+        lower === '/admin/index.html' ||
+        lower === '/my-uploads.html' ||
+        lower === '/my-uploads/index.html' ||
+        lower === '/my-uploaded-pyqs.html'
+      ) {
+        req.url = search ? `/index.html?${search}` : '/index.html';
+      }
+    }
+    next();
+  };
+
   return {
     name: 'admin-spa-fallback',
     configureServer(server) {
-      server.middlewares.use((req, _res, next) => {
-        if (req.url) {
-          const [pathname, search] = req.url.split('?');
-          if (pathname && pathname.toLowerCase() === '/admin.html') {
-            req.url = search ? `/index.html?${search}` : '/index.html';
-          }
-        }
-        next();
-      });
+      server.middlewares.use(rewriteMiddleware);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(rewriteMiddleware);
     },
   };
 }

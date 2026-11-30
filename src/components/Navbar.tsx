@@ -13,7 +13,6 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import { useAuth } from "../context/AuthContext";
 import { AuthModal } from "./AuthModal";
-import { MyUploadsModal } from "./MyUploadsModal";
 
 export default function Navbar() {
   const [open, setOpen] = useState(false);
@@ -26,7 +25,6 @@ export default function Navbar() {
     isAdmin,
     logout,
     openAuthModal,
-    openMyUploads,
   } = useAuth();
 
   const [isScrolled, setIsScrolled] = useState(false);
@@ -266,16 +264,14 @@ export default function Navbar() {
                         </div>
 
                         <div className="p-1">
-                          <button
-                            onClick={() => {
-                              setProfileDropdownOpen(false);
-                              openMyUploads();
-                            }}
+                          <Link
+                            to="/my-uploads"
+                            onClick={() => setProfileDropdownOpen(false)}
                             className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:text-emerald-700 hover:bg-emerald-50 rounded-xl transition-colors duration-150 text-left cursor-pointer"
                           >
                             <FolderClock className="w-4 h-4 text-emerald-600" />
                             <span>My Uploaded PYQs</span>
-                          </button>
+                          </Link>
 
                           <Link
                             to="/upload"
@@ -375,16 +371,14 @@ export default function Navbar() {
                       </div>
                     </div>
                     <div className="mt-2.5 pt-2 border-t border-emerald-200/60 flex items-center justify-between gap-2 flex-wrap">
-                      <button
-                        onClick={() => {
-                          setOpen(false);
-                          openMyUploads();
-                        }}
+                      <Link
+                        to="/my-uploads"
+                        onClick={() => setOpen(false)}
                         className="text-xs font-semibold text-emerald-800 hover:underline flex items-center gap-1"
                       >
                         <FolderClock className="w-3.5 h-3.5" />
                         <span>My Uploaded PYQs</span>
-                      </button>
+                      </Link>
                       {isAdmin && (
                         <Link
                           to="/admin"
@@ -483,9 +477,8 @@ export default function Navbar() {
         </div>
       </header>
 
-      {/* Global Modals for Auth & My Uploads */}
+      {/* Global Modal for Auth */}
       <AuthModal />
-      <MyUploadsModal />
     </>
   );
 }

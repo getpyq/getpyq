@@ -53,9 +53,6 @@ interface AuthContextType {
   authModalMode: "login" | "signup" | "forgot";
   openAuthModal: (mode?: "login" | "signup" | "forgot") => void;
   closeAuthModal: () => void;
-  isMyUploadsOpen: boolean;
-  openMyUploads: () => void;
-  closeMyUploads: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -78,7 +75,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<"login" | "signup" | "forgot">("login");
-  const [isMyUploadsOpen, setIsMyUploadsOpen] = useState(false);
 
   // Restore authenticated session from sessionStorage or localStorage on mount
   useEffect(() => {
@@ -139,7 +135,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem(AUTH_STORAGE_KEY);
       sessionStorage.removeItem(AUTH_STORAGE_KEY);
     } catch {}
-    setIsMyUploadsOpen(false);
   };
 
   const sendOTP = async (identifier: string): Promise<OTPResponse> => {
@@ -170,14 +165,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsAuthModalOpen(false);
   };
 
-  const openMyUploads = () => {
-    setIsMyUploadsOpen(true);
-  };
-
-  const closeMyUploads = () => {
-    setIsMyUploadsOpen(false);
-  };
-
   return (
     <AuthContext.Provider
       value={{
@@ -195,9 +182,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         authModalMode,
         openAuthModal,
         closeAuthModal,
-        isMyUploadsOpen,
-        openMyUploads,
-        closeMyUploads,
       }}
     >
       {children}

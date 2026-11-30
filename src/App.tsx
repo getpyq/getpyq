@@ -17,6 +17,7 @@ import Disclaimer from "./pages/Disclaimer";
 import Privacy from "./pages/Privacy";
 import BranchDetail from "./pages/BranchDetail";
 import Admin from "./pages/Admin";
+import MyUploads from "./pages/MyUploads";
 import NotFound from "./pages/NotFound";
 import ErrorBoundary from "./components/ErrorBoundary";
 import Chatbot from "./components/Chatbot";
@@ -78,6 +79,27 @@ function PyqQueryParamRedirect() {
 
   useEffect(() => {
     try {
+      // Case 0: Restore SPA path preserved by public/404.html on static hosts
+      const pendingRedirect = sessionStorage.getItem("spa_redirect");
+      if (pendingRedirect) {
+        sessionStorage.removeItem("spa_redirect");
+        try {
+          const parsedRedirect = new URL(pendingRedirect, window.location.origin);
+          const targetPath =
+            (parsedRedirect.pathname || "/") +
+            (parsedRedirect.search || "") +
+            (parsedRedirect.hash || "");
+          const currentFull =
+            location.pathname + (location.search || "") + (location.hash || "");
+          if (targetPath && targetPath !== "/" && targetPath !== currentFull) {
+            navigate(targetPath, { replace: true });
+            return;
+          }
+        } catch {
+          // ignore malformed redirect URL
+        }
+      }
+
       const rawSearch = location.search || window.location.search;
       const params = new URLSearchParams(rawSearch);
       const paramPyqId = (
@@ -105,18 +127,32 @@ function PyqQueryParamRedirect() {
         }
       }
 
-      // Case 3: Canonicalize case-variant /ADMIN or /admin.html or /ADMIN.html to /admin
+      // Case 3: Canonicalize case, trailing-slash, and .html variants for /admin and /my-uploads
       const lowerPath = location.pathname.toLowerCase();
       if (
         (lowerPath === "/admin" && location.pathname !== "/admin") ||
-        lowerPath === "/admin.html"
+        lowerPath === "/admin/" ||
+        lowerPath === "/admin.html" ||
+        lowerPath === "/admin/index.html"
       ) {
         navigate(`/admin${location.search || ""}`, { replace: true });
+        return;
+      }
+
+      if (
+        (lowerPath === "/my-uploads" && location.pathname !== "/my-uploads") ||
+        lowerPath === "/my-uploads/" ||
+        lowerPath === "/my-uploads.html" ||
+        lowerPath === "/my-uploads/index.html" ||
+        lowerPath === "/my-uploaded-pyqs" ||
+        lowerPath === "/my-uploaded-pyqs/"
+      ) {
+        navigate(`/my-uploads${location.search || ""}`, { replace: true });
       }
     } catch {
       // ignore
     }
-  }, [location.search, location.pathname, navigate]);
+  }, [location.search, location.pathname, location.hash, navigate]);
 
   return null;
 }
@@ -149,10 +185,17 @@ const pageTransitionVariants = {
 
 function AnimatedRoutes() {
   const location = useLocation();
+  const lowerPath = location.pathname.toLowerCase();
   const routeMotionKey =
-    location.pathname.toLowerCase() === "/admin" ||
-    location.pathname.toLowerCase() === "/admin.html"
+    lowerPath === "/admin" ||
+    lowerPath.startsWith("/admin/") ||
+    lowerPath === "/admin.html"
       ? "/admin"
+      : lowerPath === "/my-uploads" ||
+        lowerPath.startsWith("/my-uploads/") ||
+        lowerPath === "/my-uploads.html" ||
+        lowerPath === "/my-uploaded-pyqs"
+      ? "/my-uploads"
       : location.pathname;
 
   return (
@@ -179,6 +222,10 @@ function AnimatedRoutes() {
           <Route path="/requests" element={<Requests />} />
           <Route path="/request" element={<Requests />} />
           <Route path="/upload" element={<Upload />} />
+          <Route path="/my-uploads" element={<MyUploads />} />
+          <Route path="/my-uploads/*" element={<MyUploads />} />
+          <Route path="/my-uploads.html" element={<Navigate to="/my-uploads" replace />} />
+          <Route path="/my-uploaded-pyqs" element={<Navigate to="/my-uploads" replace />} />
           <Route path="/pyq/:id" element={<PYQDetail />} />
           <Route path="/pyq" element={<PYQDetail />} />
           <Route path="/about" element={<About />} />
@@ -188,6 +235,7 @@ function AnimatedRoutes() {
           <Route path="/disclaimer" element={<Disclaimer />} />
           <Route path="/privacy" element={<Privacy />} />
           <Route path="/admin" element={<Admin />} />
+          <Route path="/admin/*" element={<Admin />} />
           <Route path="/admin.html" element={<Navigate to="/admin" replace />} />
           <Route path="/database-status" element={<Navigate to="/" replace />} />
           <Route path="/verify-database" element={<Navigate to="/" replace />} />

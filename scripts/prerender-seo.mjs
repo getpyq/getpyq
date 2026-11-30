@@ -91,7 +91,15 @@ function buildNavFooterShell(branchesList, mainContentHtml) {
 }
 
 function injectRouteSeo(templateHtml, routeConfig) {
-  const { title, description, keywords, canonicalUrl, jsonLdList = [], bodyHtml } = routeConfig;
+  const {
+    title,
+    description,
+    keywords,
+    canonicalUrl,
+    jsonLdList = [],
+    bodyHtml,
+    noIndex = false,
+  } = routeConfig;
   let html = templateHtml;
 
   html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(title)}</title>`);
@@ -106,6 +114,22 @@ function injectRouteSeo(templateHtml, routeConfig) {
       /<meta\s+name="keywords"\s+content="[^"]*"\s*\/?>/i,
       `<meta name="keywords" content="${escapeHtml(keywords)}" />`
     );
+  }
+
+  if (noIndex) {
+    html = html
+      .replace(
+        /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+        `<meta name="robots" content="noindex, nofollow" />`
+      )
+      .replace(
+        /<meta\s+name="googlebot"\s+content="[^"]*"\s*\/?>/i,
+        `<meta name="googlebot" content="noindex, nofollow" />`
+      )
+      .replace(
+        /<meta\s+name="bingbot"\s+content="[^"]*"\s*\/?>/i,
+        `<meta name="bingbot" content="noindex, nofollow" />`
+      );
   }
 
   html = html.replace(
@@ -432,6 +456,38 @@ async function main() {
       bodyHtml: buildNavFooterShell(
         branchesList,
         `<h1>${escapeHtml(p.h1)}</h1><p>${escapeHtml(p.body)}</p>`
+      ),
+    });
+  }
+
+  // 5. Protected & Workspace SPA entry HTML shells (noindex, nofollow) so /admin and /my-uploads always resolve with HTTP 200
+  const spaUtilityRoutes = [
+    {
+      slug: "admin",
+      title: "Admin Sign In · GetPYQ",
+      description: "Protected GetPYQ Administrator Console for managing question papers and verification status.",
+      h1: "GetPYQ Admin Portal",
+      body: "Sign in with administrator credentials to access the GetPYQ curriculum matrix and database manager.",
+    },
+    {
+      slug: "my-uploads",
+      title: "My Uploaded PYQs · GetPYQ",
+      description: "Manage your contributed BPUT previous year question papers, track downloads and verification status on GetPYQ.",
+      h1: "My Uploaded PYQs",
+      body: "View, preview, edit metadata, replace PDF files, and track verification progress for your contributed BPUT question papers.",
+    },
+  ];
+
+  for (const u of spaUtilityRoutes) {
+    routes.push({
+      outputFile: path.join(DIST_DIR, `${u.slug}.html`),
+      title: u.title,
+      description: u.description,
+      canonicalUrl: `${ORIGIN}/${u.slug}`,
+      noIndex: true,
+      bodyHtml: buildNavFooterShell(
+        branchesList,
+        `<h1>${escapeHtml(u.h1)}</h1><p>${escapeHtml(u.body)}</p>`
       ),
     });
   }
